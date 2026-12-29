@@ -284,4 +284,76 @@ private fun SliderCard(label: String, hint: String, value: Int, onChange: (Int) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text(hint, color
+                Text(hint, color = Palette.TextDim, fontSize = 10.sp)
+            }
+            OutlinedTextField(
+                value = value.toString(),
+                onValueChange = { s -> s.toIntOrNull()?.let { onChange(it.coerceIn(SensiStore.MIN, SensiStore.MAX)) } },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                textStyle = LocalTextStyle.current.copy(color = Palette.Red, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Palette.Red, unfocusedBorderColor = Palette.Border,
+                    focusedContainerColor = Color(0xFF1E2128), unfocusedContainerColor = Color(0xFF1E2128),
+                    cursorColor = Palette.Red
+                ),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.width(70.dp).height(48.dp)
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt()) },
+            valueRange = SensiStore.MIN.toFloat()..SensiStore.MAX.toFloat(),
+            steps = 15,
+            colors = SliderDefaults.colors(
+                thumbColor = Palette.Red, activeTrackColor = Palette.Red, inactiveTrackColor = Palette.Border
+            )
+        )
+    }
+}
+
+@Composable
+private fun RowScope.MiniPreset(label: String, x: Int, y: Int, onClick: (Sensi) -> Unit) {
+    Box(
+        Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+            .background(Palette.Surface).border(1.dp, Palette.Border, RoundedCornerShape(8.dp))
+            .clickable { onClick(Sensi(x, y)) }
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = Palette.TextDim, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+}
+
+@Composable
+private fun ScannerField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.filter { c -> c.isDigit() || c == '.' }) },
+        label = { Text(label, color = Palette.TextDim, fontSize = 9.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Palette.Red, unfocusedBorderColor = Palette.Border,
+            focusedTextColor = Palette.Text, unfocusedTextColor = Palette.Text,
+            cursorColor = Palette.Red, focusedContainerColor = Color(0xFF1E2128),
+            unfocusedContainerColor = Color(0xFF1E2128)
+        ),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier.height(52.dp)
+    )
+}
+
+@Composable
+private fun RowScope.ScannerButton(label: String, enabled: Boolean, primary: Boolean = false, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) Palette.Red else Palette.Surface,
+            contentColor = if (primary) Color.White else Palette.Red
+        ),
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.weight(1f).height(40.dp)
+    ) { Text(label, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+}
