@@ -1,6 +1,8 @@
 package com.fajar.ff
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 object OverlayPrefs {
     private const val PREF = "fajar_ff_overlay"
