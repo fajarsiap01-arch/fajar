@@ -25,6 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fajar.ff.AntiForensic
+import com.fajar.ff.SafeMode
 import com.fajar.ff.Sensi
 import com.fajar.ff.SensiStore
 import com.fajar.ff.ShizukuBridge
@@ -44,6 +46,14 @@ fun SidebarPanel(onClose: () -> Unit) {
     var phase1Done by remember { mutableStateOf(false) }
     var phase2Done by remember { mutableStateOf(false) }
     var scannerExpanded by remember { mutableStateOf(false) }
+    var certWarn by remember { mutableStateOf<String?>(null) }
+    var selfCheckMsg by remember { mutableStateOf<String?>(null) }
+    var applyEnabled by remember { mutableStateOf(SafeMode.canApply()) }
+
+    LaunchedEffect(Unit) {
+        certWarn = SafeMode.checkFfCert(ctx)
+        selfCheckMsg = AntiForensic.selfCheck(ctx)
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(
@@ -79,7 +89,31 @@ fun SidebarPanel(onClose: () -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Live control · FF", color = Palette.TextDim, fontSize = 11.sp)
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
+
+                if (certWarn != null) {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x33FF5A63))
+                            .border(1.dp, Palette.Error, RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(certWarn!!, color = Palette.Error, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                if (selfCheckMsg != null && selfCheckMsg != "OK") {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x22FFA500))
+                            .border(1.dp, Color(0xFFFFA500), RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(selfCheckMsg!!, color = Color(0xFFFFA500), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
 
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -120,8 +154,8 @@ fun SidebarPanel(onClose: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MiniPreset("Low", 40, 60) { sensi = it; status = "Low" }
                     MiniPreset("Med", 100, 100) { sensi = it; status = "Med" }
-                    MiniPreset("High", 150, 140) { sensi = it; status = "High" }
-                    MiniPreset("Pro", 200, 200) { sensi = it; status = "Pro" }
+                    MiniPreset("High", 130, 130) { sensi = it; status = "High" }
+                    MiniPreset("Pro", 140, 140) { sensi = it; status = "Pro" }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -168,9 +202,11 @@ fun SidebarPanel(onClose: () -> Unit) {
                             val r = ShizukuBridge.intersect()
                             candidates = r.candidates; status = r.message; error = if (r.ok) null else r.message
                         }
-                        ScannerButton("APPLY WRITE", candidates.isNotEmpty(), primary = true) {
+                        ScannerButton("APPLY WRITE", candidates.isNotEmpty() && applyEnabled, primary = true) {
                             SensiStore.save(ctx, sensi)
                             val r = ShizukuBridge.writeCandidatesHardened(candidates, sensi)
+                            if (r.ok) AntiForensic.postApplyCleanup(ctx)
+                            applyEnabled = SafeMode.canApply()
                             status = r.message; error = if (r.ok) null else r.message
                         }
                     }
@@ -202,11 +238,14 @@ fun SidebarPanel(onClose: () -> Unit) {
                             shizukuGranted = ShizukuBridge.granted()
                             if (candidates.isNotEmpty()) {
                                 val r = ShizukuBridge.writeCandidatesHardened(candidates, sensi)
+                                if (r.ok) AntiForensic.postApplyCleanup(ctx)
+                                applyEnabled = SafeMode.canApply()
                                 status = r.message; error = if (r.ok) null else r.message
                             } else {
                                 status = "Belum ada kandidat — jalankan scanner"
                             }
                         },
+                        enabled = applyEnabled,
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.Red),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1.4f).height(44.dp),
@@ -245,76 +284,4 @@ private fun SliderCard(label: String, hint: String, value: Int, onChange: (Int) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text(hint, color = Palette.TextDim, fontSize = 10.sp)
-            }
-            OutlinedTextField(
-                value = value.toString(),
-                onValueChange = { s -> s.toIntOrNull()?.let { onChange(it.coerceIn(SensiStore.MIN, SensiStore.MAX)) } },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                textStyle = LocalTextStyle.current.copy(color = Palette.Red, fontWeight = FontWeight.Bold, fontSize = 14.sp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Palette.Red, unfocusedBorderColor = Palette.Border,
-                    focusedContainerColor = Color(0xFF1E2128), unfocusedContainerColor = Color(0xFF1E2128),
-                    cursorColor = Palette.Red
-                ),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.width(70.dp).height(48.dp)
-            )
-        }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.toInt()) },
-            valueRange = SensiStore.MIN.toFloat()..SensiStore.MAX.toFloat(),
-            steps = 19,
-            colors = SliderDefaults.colors(
-                thumbColor = Palette.Red, activeTrackColor = Palette.Red, inactiveTrackColor = Palette.Border
-            )
-        )
-    }
-}
-
-@Composable
-private fun RowScope.MiniPreset(label: String, x: Int, y: Int, onClick: (Sensi) -> Unit) {
-    Box(
-        Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-            .background(Palette.Surface).border(1.dp, Palette.Border, RoundedCornerShape(8.dp))
-            .clickable { onClick(Sensi(x, y)) }
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(label, color = Palette.TextDim, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
-}
-
-@Composable
-private fun ScannerField(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = { onChange(it.filter { c -> c.isDigit() || c == '.' }) },
-        label = { Text(label, color = Palette.TextDim, fontSize = 9.sp) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Palette.Red, unfocusedBorderColor = Palette.Border,
-            focusedTextColor = Palette.Text, unfocusedTextColor = Palette.Text,
-            cursorColor = Palette.Red, focusedContainerColor = Color(0xFF1E2128),
-            unfocusedContainerColor = Color(0xFF1E2128)
-        ),
-        shape = RoundedCornerShape(8.dp),
-        modifier = modifier.height(52.dp)
-    )
-}
-
-@Composable
-private fun RowScope.ScannerButton(label: String, enabled: Boolean, primary: Boolean = false, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) Palette.Red else Palette.Surface,
-            contentColor = if (primary) Color.White else Palette.Red
-        ),
-        shape = RoundedCornerShape(8.dp),
-        contentPadding = PaddingValues(0.dp),
-        modifier = Modifier.weight(1f).height(40.dp)
-    ) { Text(label, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
-}
+                Text(hint, color
