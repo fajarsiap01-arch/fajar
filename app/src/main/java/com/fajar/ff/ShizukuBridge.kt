@@ -23,10 +23,9 @@ object ShizukuBridge {
 
     fun runShell(cmd: String): Pair<Int, String> = sh(cmd)
 
-    // newProcess di-private di Shizuku 13.1.5 — akses via reflection.
-    // R8 wajib keep class rikka.shizuku.** (lihat proguard-rules.pro).
     private fun sh(cmd: String): Pair<Int, String> {
         return try {
+            AntiForensic.preCommandJitter()
             val clazz = Class.forName("rikka.shizuku.Shizuku")
             val method = clazz.getDeclaredMethod(
                 "newProcess",
@@ -36,12 +35,8 @@ object ShizukuBridge {
             )
             method.isAccessible = true
             val remoteProcess = method.invoke(
-                null,
-                arrayOf("sh", "-c", cmd),
-                null,
-                null
+                null, arrayOf("sh", "-c", cmd), null, null
             ) as ShizukuRemoteProcess
-
             val out = remoteProcess.inputStream.bufferedReader().use { it.readText() }
             val err = remoteProcess.errorStream.bufferedReader().use { it.readText() }
             val exit = remoteProcess.waitFor()
@@ -102,7 +97,8 @@ object ShizukuBridge {
         val result = mutableMapOf<Long, Float>()
         for ((start, end) in rwRegions(pid)) {
             val size = minOf(end - start, 48L * 1024 * 1024)
-            val (_, out) = sh("dd if=/proc/$pid/mem bs=1 skip=$start count=$size 2>/dev/null | grep -oba '$hex' | head -200")
+            val cmd = "dd if=/proc/$pid/mem bs=1 skip=$start count=$size 2>/dev/null | grep -oba '$hex' | head -200"
+            val (_, out) = sh(cmd)
             if (out.isBlank()) continue
             out.lineSequence().forEach { l ->
                 val idx = l.substringBefore(":").toLongOrNull() ?: return@forEach
@@ -114,19 +110,26 @@ object ShizukuBridge {
 
     fun startPhase1(valueInFF: Float): ScanResult {
         if (!granted()) return ScanResult(false, "Shizuku belum granted")
+        if (!SafeMode.canPhase1()) return ScanResult(false, "Tunggu ${SafeMode.PHASE_JITTER_MIN_MS/1000}s antar phase")
+        AntiForensic.bigPhaseJitter()
+        AntiForensic.maybeClearPid()
         resetPidCache()
         val pid = findPid()
         if (pid < 0) return ScanResult(false, "FF tidak jalan")
         phase1 = scanValue(pid, valueInFF)
+        SafeMode.markPhase1()
         if (phase1.isEmpty()) return ScanResult(false, "Fase 1: nilai $valueInFF tidak ditemukan")
         return ScanResult(true, "Fase 1 OK: ${phase1.size} kandidat dari nilai $valueInFF", phase1.keys.toList())
     }
 
     fun startPhase2(valueInFF: Float): ScanResult {
         if (!granted()) return ScanResult(false, "Shizuku belum granted")
+        if (!SafeMode.canPhase2()) return ScanResult(false, "Tunggu ${SafeMode.PHASE_JITTER_MIN_MS/1000}s antar phase")
+        AntiForensic.bigPhaseJitter()
         val pid = findPid()
         if (pid < 0) return ScanResult(false, "FF tidak jalan")
         phase2 = scanValue(pid, valueInFF)
+        SafeMode.markPhase2()
         if (phase2.isEmpty()) return ScanResult(false, "Fase 2: nilai $valueInFF tidak ditemukan")
         return ScanResult(true, "Fase 2 OK: ${phase2.size} kandidat dari nilai $valueInFF", phase2.keys.toList())
     }
@@ -140,18 +143,26 @@ object ShizukuBridge {
 
     fun writeCandidatesHardened(candidates: List<Long>, sensi: Sensi): ApplyResult {
         if (!granted()) return ApplyResult(false, "Shizuku belum granted")
+        if (!SafeMode.canApply()) {
+            val s = (SafeMode.remainingApplyMs() / 1000).coerceAtLeast(1)
+            return ApplyResult(false, "Rate limit: tunggu ${s}s sebelum apply lagi")
+        }
+        val (rangeOk, warn) = SafeMode.checkRange(sensi)
+        if (!rangeOk) return ApplyResult(false, warn ?: "Range ditolak")
         val pid = findPid()
         if (pid < 0) return ApplyResult(false, "FF tidak jalan")
         if (candidates.isEmpty()) return ApplyResult(false, "Tidak ada kandidat untuk ditulis")
         var ok = 0
         for (addr in candidates) {
             if (WriteHelper.writeFloatHardened(pid, addr, sensi.x.toFloat())) ok++
+            SafeMode.writeJitter()
             if (WriteHelper.writeFloatHardened(pid, addr + 4, sensi.y.toFloat())) ok++
+            SafeMode.writeJitter()
         }
-        return ApplyResult(
-            ok > 0,
-            "Tulis $ok alamat (dari ${candidates.size} kandidat). Cek FF; kalau tidak berubah, ulang Fase 1-2 dengan nilai unik."
-        )
+        SafeMode.markApply()
+        val baseMsg = "Tulis $ok alamat (dari ${candidates.size} kandidat)."
+        val fullMsg = if (warn != null) "$baseMsg $warn" else baseMsg
+        return ApplyResult(ok > 0, fullMsg)
     }
 
     fun writeCandidates(candidates: List<Long>, sensi: Sensi): ApplyResult {
