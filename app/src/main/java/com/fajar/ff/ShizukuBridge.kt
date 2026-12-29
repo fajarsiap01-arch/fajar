@@ -20,7 +20,6 @@ object ShizukuBridge {
     private var phase2: Map<Long, Float> = emptyMap()
     private var pidCached: Int = -1
 
-    // Shell helper — public agar WriteHelper bisa pakai
     fun runShell(cmd: String): Pair<Int, String> = sh(cmd)
 
     private fun sh(cmd: String): Pair<Int, String> {
@@ -96,8 +95,6 @@ object ShizukuBridge {
         return result
     }
 
-    // ---- Scanner API ----
-
     fun startPhase1(valueInFF: Float): ScanResult {
         if (!granted()) return ScanResult(false, "Shizuku belum granted")
         resetPidCache()
@@ -124,7 +121,6 @@ object ShizukuBridge {
         return ScanResult(true, "Intersect: ${common.size} kandidat", common)
     }
 
-    // Write standar — via WriteHelper hardened (jitter + multiple method)
     fun writeCandidatesHardened(candidates: List<Long>, sensi: Sensi): ApplyResult {
         if (!granted()) return ApplyResult(false, "Shizuku belum granted")
         val pid = findPid()
@@ -141,7 +137,6 @@ object ShizukuBridge {
         )
     }
 
-    // Backward-compat: write langsung (non-hardened)
     fun writeCandidates(candidates: List<Long>, sensi: Sensi): ApplyResult {
         if (!granted()) return ApplyResult(false, "Shizuku belum granted")
         val pid = findPid()
@@ -177,7 +172,6 @@ object ShizukuBridge {
         phase2 = emptyMap()
     }
 
-    // Debug: dump PID + libil2cpp lines di maps
     fun debugDump(): String {
         if (!granted()) return "Shizuku belum granted"
         val pid = findPid()
