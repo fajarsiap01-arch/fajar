@@ -2,6 +2,7 @@ package com.fajar.ff
 
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuRemoteProcess
 
 object ShizukuBridge {
     const val REQ = 7741
@@ -22,14 +23,30 @@ object ShizukuBridge {
 
     fun runShell(cmd: String): Pair<Int, String> = sh(cmd)
 
+    // newProcess di-private di Shizuku 13.1.5 — akses via reflection.
+    // R8 wajib keep class rikka.shizuku.** (lihat proguard-rules.pro).
     private fun sh(cmd: String): Pair<Int, String> {
         return try {
-            val p = Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
-            val out = p.inputStream.bufferedReader().readText()
-            val err = p.errorStream.bufferedReader().readText()
-            val code = p.waitFor()
-            p.destroy()
-            code to (out + err).trim()
+            val clazz = Class.forName("rikka.shizuku.Shizuku")
+            val method = clazz.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val remoteProcess = method.invoke(
+                null,
+                arrayOf("sh", "-c", cmd),
+                null,
+                null
+            ) as ShizukuRemoteProcess
+
+            val out = remoteProcess.inputStream.bufferedReader().use { it.readText() }
+            val err = remoteProcess.errorStream.bufferedReader().use { it.readText() }
+            val exit = remoteProcess.waitFor()
+            remoteProcess.destroy()
+            exit to (out + err).trim()
         } catch (t: Throwable) {
             -1 to (t.message ?: t.javaClass.simpleName)
         }
